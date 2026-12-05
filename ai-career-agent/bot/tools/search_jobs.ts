@@ -9,6 +9,8 @@ export default defineTool({
     Busca vagas full-time com salário base >= filtro (padrão US$ 50k) em
     Davenport/FL–Orlando (~30 mi) + remoto, nos tracks Sales e/ou IT.
     Persiste candidatas pendentes em host.kv para aprovação.
+    Funciona no playground sem Telegram; se a API live falhar, devolve
+    catálogo fallback + note. Depois chame list_pending_jobs.
   `,
   effect: "idempotent",
   inputSchema: z.object({

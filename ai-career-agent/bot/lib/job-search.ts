@@ -83,14 +83,42 @@ type RemotiveJob = {
   salary: string;
 };
 
-async function fetchRemotive(query: string): Promise<RemotiveJob[]> {
+type RemotiveFetchResult = {
+  jobs: RemotiveJob[];
+  status: number;
+  error?: string;
+};
+
+async function fetchRemotive(query: string): Promise<RemotiveFetchResult> {
+  // Remotive returns 403 without a browser-like User-Agent.
   const url = `https://remotive.com/api/remote-jobs?search=${encodeURIComponent(query)}&limit=20`;
-  const response = await fetch(url, {
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) return [];
-  const body = (await response.json()) as { jobs?: RemotiveJob[] };
-  return Array.isArray(body.jobs) ? body.jobs : [];
+  try {
+    const response = await fetch(url, {
+      headers: {
+        accept: "application/json",
+        "user-agent":
+          "ai-career-agent/1.0 (+https://github.com/mgturqueti/h2mprotection)",
+      },
+    });
+    if (!response.ok) {
+      return {
+        jobs: [],
+        status: response.status,
+        error: `Remotive HTTP ${response.status}`,
+      };
+    }
+    const body = (await response.json()) as { jobs?: RemotiveJob[] };
+    return {
+      jobs: Array.isArray(body.jobs) ? body.jobs : [],
+      status: response.status,
+    };
+  } catch (err) {
+    return {
+      jobs: [],
+      status: 0,
+      error: err instanceof Error ? err.message : "Remotive fetch failed",
+    };
+  }
 }
 
 function fallbackCatalog(track: Track): JobRecord[] {
@@ -186,44 +214,43 @@ export async function searchJobs(args: {
         ? "sales account manager"
         : "IT support help desk desktop");
 
-    try {
-      const remoteJobs = await fetchRemotive(query);
-      for (const raw of remoteJobs) {
-        const classified = classifyTrack(raw.title, args.profile);
-        if (!classified || classified !== track) continue;
-        const salary =
-          parseSalary(raw.salary || "") ?? parseSalary(raw.description || "");
-        const remote = true;
-        const candidate = {
-          id: slugId(["remotive", String(raw.id), raw.title, raw.company_name]),
-          track: classified,
-          title: raw.title,
-          company: raw.company_name,
-          location: raw.candidate_required_location || "Remote",
-          remote,
-          employmentType: raw.job_type || "full-time",
-          baseSalaryUsd: salary,
-          url: raw.url,
-          source: "remotive",
-          description: (raw.description || "").slice(0, 4000),
-        };
-        if (!passesFilters(candidate, args.profile)) continue;
-        collected.push({
-          ...candidate,
-          decision: "pending",
-          foundAt: new Date().toISOString(),
-        });
-        usedLive = true;
-      }
-    } catch {
-      note = "Live Remotive search failed; using local fallback catalog.";
+    const remotive = await fetchRemotive(query);
+    if (remotive.error) {
+      note = `Live Remotive search failed (${remotive.error}); using local fallback catalog.`;
+    }
+    for (const raw of remotive.jobs) {
+      const classified = classifyTrack(raw.title, args.profile);
+      if (!classified || classified !== track) continue;
+      const salary =
+        parseSalary(raw.salary || "") ?? parseSalary(raw.description || "");
+      const remote = true;
+      const candidate = {
+        id: slugId(["remotive", String(raw.id), raw.title, raw.company_name]),
+        track: classified,
+        title: raw.title,
+        company: raw.company_name,
+        location: raw.candidate_required_location || "Remote",
+        remote,
+        employmentType: raw.job_type || "full-time",
+        baseSalaryUsd: salary,
+        url: raw.url,
+        source: "remotive",
+        description: (raw.description || "").slice(0, 4000),
+      };
+      if (!passesFilters(candidate, args.profile)) continue;
+      collected.push({
+        ...candidate,
+        decision: "pending",
+        foundAt: new Date().toISOString(),
+      });
+      usedLive = true;
     }
 
     if (collected.filter((j) => j.track === track).length === 0) {
       collected.push(...fallbackCatalog(track));
       note =
         note ??
-        "No live matches after filters; seeded fallback catalog for smoke/dev.";
+        "No live matches after filters (base salary required ≥ US$50k, full-time, geo/remote); seeded fallback catalog so playground search still works.";
     }
   }
 

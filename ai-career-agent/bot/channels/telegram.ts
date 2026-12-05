@@ -47,6 +47,12 @@ const telegramUpdate = z.object({
     .optional(),
 });
 
+/**
+ * Hosted route (after deploy):
+ *   POST https://<alias-host>/ai-career-agent/v1/channels/telegram/webhook
+ * Auth: Telegram setWebhook secret_token must equal deployment secret
+ * TELEGRAM_WEBHOOK_SECRET (compared on header X-Telegram-Bot-Api-Secret-Token).
+ */
 export default defineChannel<TelegramState>({
   state: { chatId: "" },
   auth: [
