@@ -82,7 +82,8 @@ Webhook público ainda exige túnel. Sem túnel, use só o playground.
 | `npm install` falhou | Internet; apague `node_modules` e rode `start.bat` de novo |
 | Login espera para sempre | API key (seção acima) + `login --api-key` |
 | Página não abre | Cole `http://127.0.0.1:3847/ai-career-agent/playground` |
-| Porta em uso | Feche outro `start.bat` / Node; ou `set PORT=3010` antes (Mac/Linux) |
+| Porta em uso | Feche outro `start.bat` / Node que esteja usando a porta **3847** |
+| `Option '--port' argument missing` | Atualize o ZIP / `start.bat` — o comando deve ser `dev . --web --port 3847` (com o número) |
 | “TELEGRAM_BOT_TOKEN ausente” | Normal sem Telegram — ignore no modo playground |
 
 ---

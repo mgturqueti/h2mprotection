@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-PORT="${PORT:-3847}"
-PLAY_URL="http://127.0.0.1:${PORT}/ai-career-agent/playground"
+# Fixed port — always pass an explicit value (bare `--port` exits 2).
+PLAY_URL="http://127.0.0.1:3847/ai-career-agent/playground"
 
 echo
 echo "============================================================"
@@ -57,4 +57,6 @@ echo
 # Best-effort open after delay (in addition to --web)
 (sleep 10 && (command -v open >/dev/null && open "$PLAY_URL" || command -v xdg-open >/dev/null && xdg-open "$PLAY_URL" || true)) >/dev/null 2>&1 &
 
-exec npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port "$PORT"
+echo "Comando: npx --yes \"@grok/agent-sdk@0.7.7\" dev . --web --port 3847"
+echo
+exec npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port 3847

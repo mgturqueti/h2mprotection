@@ -4,8 +4,9 @@ chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
-set "PORT=3847"
-set "PLAY_URL=http://127.0.0.1:%PORT%/ai-career-agent/playground"
+REM Hardcode port (do NOT use %PORT% on the npx line — empty env PORT
+REM produced `dev . --web --port` with no value and exit 2 on Windows).
+set "PLAY_URL=http://127.0.0.1:3847/ai-career-agent/playground"
 
 echo.
 echo ============================================================
@@ -94,7 +95,9 @@ echo.
 REM Abre o navegador apos o servidor ter tempo de subir (alem do --web do SDK)
 start "AI-Career-Playground" /MIN cmd /c "timeout /t 10 /nobreak >nul & start \"\" \"%PLAY_URL%\""
 
-call npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port %PORT%
+echo Comando: npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port 3847
+echo.
+call npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port 3847
 set "EXITCODE=%ERRORLEVEL%"
 
 echo.
