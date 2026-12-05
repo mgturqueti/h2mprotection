@@ -1,98 +1,98 @@
-# AI Career Agent — instalação local (iniciante)
+# AI Career Agent — instalação local (Windows em primeiro lugar)
 
-Este pacote roda o agente **no seu computador**, com playground local.
-Não precisa da equipe do Cursor / Deployed Agents na nuvem.
+Este pacote roda o agente **no seu PC**, com playground em
+`http://127.0.0.1:3847/ai-career-agent/playground`.
+**Não** precisa do Deployed Agents / Automations na nuvem.
 
-## O que você precisa
+**Telegram é opcional.** Busca de vagas no playground funciona sem token.
 
-1. **Node.js 22.13 ou mais novo** (nunca use Bun)
-   - Windows / Mac: baixe em https://nodejs.org (versão LTS 22+)
-   - Confira no terminal: `node -v` → deve mostrar `v22.…`
-2. Conexão à internet **só na primeira vez** (`npm install` e o `npx` do Agent SDK)
-3. Conta Cursor (para o chat com o modelo): rode `login` uma vez (passo abaixo)
+---
 
-**Telegram é opcional.** Para só buscar vagas no playground local, **não** precisa de `TELEGRAM_BOT_TOKEN`.
+## 5 passos que DEVEM funcionar no Windows 10 (depois do Node 22)
 
-## Instalação rápida (recomendado)
+1. Instale **Node.js 22 LTS** em https://nodejs.org  
+   - Marque **“Add to PATH”**  
+   - Feche **todas** as janelas do Prompt/PowerShell/Explorer e abra de novo  
+   - Confira: `node -v` mostra `v22.…`
+2. Baixe e **extraia** o ZIP (botão direito → Extrair tudo).  
+   Entre na pasta **`ai-career-agent`** (onde estão `start.bat` e `INSTALL.md`).
+3. Dê **dois cliques** em **`start.bat`**.  
+   - Espere `[2/4] npm install` (1–3 min na 1ª vez)  
+   - Em `[3/4]` o navegador deve abrir para login Cursor — **termine o login**  
+   - Se travar mais de 2 min: veja **Login travou** abaixo, depois rode `start.bat` de novo
+4. Quando aparecer o bloco grande **ABRA ESTE LINK**, o playground é sempre:  
+   **http://127.0.0.1:3847/ai-career-agent/playground**  
+   (o script também tenta abrir sozinho; se não abrir, cole esse link no Edge/Chrome)
+5. No playground, envie:  
+   `Busque vagas com os filtros padrão e liste as pendentes. Não use Telegram.`
 
-### Windows
+Deixe a janela preta do `start.bat` **aberta** enquanto usar. Para parar: Ctrl+C ou feche a janela.
 
-1. Extraia o ZIP
-2. Entre na pasta `ai-career-agent`
-3. Dê dois cliques em **`start.bat`**
-4. Espere o `npm install` (primeira vez demora)
-5. O navegador deve abrir o playground. Se não abrir, use o link que aparecer no terminal (geralmente algo como `http://127.0.0.1:…`)
+---
 
-### Mac / Linux
+## Login travou / navegador não abre
 
-1. Extraia o ZIP
-2. Abra o Terminal na pasta `ai-career-agent`
-3. Rode:
+O `login` do Agent SDK abre o browser e espera você terminar. Se não abrir ou ficar “waiting”:
+
+1. Ctrl+C no Prompt  
+2. Abra https://cursor.com/dashboard → **Integrations / API Keys** → crie uma key  
+3. No Prompt, **dentro** da pasta `ai-career-agent`:
+
+```bat
+npx --yes "@grok/agent-sdk@0.7.7" login --api-key SUA_CHAVE
+```
+
+4. Rode `start.bat` de novo  
+
+Ou use o atalho **`login.bat`** (tenta o browser de novo e mostra a mesma alternativa).
+
+**Nunca** cole a API key no Telegram, WhatsApp, GitHub ou chat do agente.
+
+---
+
+## Mac / Linux
 
 ```bash
 chmod +x start.sh
 ./start.sh
 ```
 
-Ou dê dois cliques em `start.sh` se o sistema permitir scripts.
+Mesmo link do playground: `http://127.0.0.1:3847/ai-career-agent/playground`
 
-## Passo a passo manual
-
-No terminal, dentro de `ai-career-agent`:
-
-```bash
-npm install
-npx --yes "@grok/agent-sdk@0.7.7" login
-npx --yes "@grok/agent-sdk@0.7.7" dev . --web
-```
-
-- `login` grava credencial Cursor na sua máquina (não vai para o GitHub).
-- `dev . --web` sobe o servidor e tenta abrir o playground.
-
-Teste no playground:
-
-> Busque vagas com os filtros padrão e liste as pendentes. Não use Telegram.
-
-Você deve ver vagas (às vezes do catálogo local de fallback). Para aprovar: `aprovo <jobId>`.
+---
 
 ## Telegram (opcional, depois)
 
-Só se quiser o bot no celular:
-
-1. Crie um bot com o [@BotFather](https://t.me/BotFather) e guarde o token (**não cole em chat / GitHub**).
-2. No Mac/Linux (mesma janela do terminal, antes do `dev`):
-
-```bash
-export TELEGRAM_BOT_TOKEN='cole-o-token-aqui'
-export TELEGRAM_WEBHOOK_SECRET='um-segredo-longo-sem-espacos'
-```
-
-No Windows (`cmd`), antes do `start.bat`:
+Só se quiser o bot no celular. No Prompt **antes** do `start.bat`:
 
 ```bat
 set TELEGRAM_BOT_TOKEN=cole-o-token-aqui
 set TELEGRAM_WEBHOOK_SECRET=um-segredo-longo-sem-espacos
 ```
 
-3. Para webhook público local você ainda precisa de um túnel (ex.: Cloudflare Tunnel). Sem túnel, use só o playground no navegador.
+Webhook público ainda exige túnel. Sem túnel, use só o playground.
+
+---
 
 ## Problemas comuns
 
-| Problema | O que fazer |
+| Problema | Solução |
 | --- | --- |
-| `node` não encontrado | Instale Node 22+ e abra um **novo** terminal |
-| `npm install` falha | Confira internet; apague a pasta `node_modules` e tente de novo |
-| Playground pede login / modelo | Rode `npx --yes "@grok/agent-sdk@0.7.7" login` |
-| “TELEGRAM_BOT_TOKEN ausente” | Normal no modo só-playground; ignore ou configure o opcional acima |
-| Porta em uso | Feche outro `dev`/`serve` ou use `npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port 3010` |
+| `node` não encontrado | Node 22 + PATH + **novo** Prompt |
+| `npm install` falhou | Internet; apague `node_modules` e rode `start.bat` de novo |
+| Login espera para sempre | API key (seção acima) + `login --api-key` |
+| Página não abre | Cole `http://127.0.0.1:3847/ai-career-agent/playground` |
+| Porta em uso | Feche outro `start.bat` / Node; ou `set PORT=3010` antes (Mac/Linux) |
+| “TELEGRAM_BOT_TOKEN ausente” | Normal sem Telegram — ignore no modo playground |
+
+---
 
 ## Segurança
 
-- **Não** coloque tokens em arquivos do projeto (nada de commit de `.env` com segredo).
-- A pasta `.env` / `.env.*` já está no `.gitignore`.
-- Este ZIP **não** contém secrets.
+- Este ZIP **não** traz secrets.  
+- Não grave tokens em arquivos commitados.  
+- `.env` / `.env.*` estão no `.gitignore` (exceto `.env.example` vazio de dicas).
 
-## Código-fonte
+## Código
 
-Repositório: https://github.com/mgturqueti/h2mprotection  
-Pasta do agente: `ai-career-agent/` (branch `main`)
+https://github.com/mgturqueti/h2mprotection/tree/main/ai-career-agent

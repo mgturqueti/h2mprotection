@@ -5,38 +5,56 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-echo "==> AI Career Agent (local)"
-echo "    pasta: $ROOT"
+PORT="${PORT:-3847}"
+PLAY_URL="http://127.0.0.1:${PORT}/ai-career-agent/playground"
+
+echo
+echo "============================================================"
+echo "  AI CAREER AGENT — inicio local"
+echo "============================================================"
+echo "  pasta: $ROOT"
 echo
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "ERRO: Node.js nao encontrado."
-  echo "Instale Node 22+ em https://nodejs.org e abra um novo terminal."
+  echo "[ERRO] Node.js nao encontrado. Instale Node 22+ em https://nodejs.org"
   exit 1
 fi
 
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)"
 if [[ "$NODE_MAJOR" -lt 22 ]]; then
-  echo "ERRO: precisa Node.js 22+. Voce tem: $(node -v)"
-  echo "Instale a versao 22 LTS em https://nodejs.org"
+  echo "[ERRO] precisa Node.js 22+. Voce tem: $(node -v)"
   exit 1
 fi
 
 if ! command -v npm >/dev/null 2>&1; then
-  echo "ERRO: npm nao encontrado (vem com o Node.js)."
+  echo "[ERRO] npm nao encontrado (vem com o Node.js)."
   exit 1
 fi
 
-echo "==> npm install (primeira vez pode demorar)..."
+echo "[1/4] Node OK: $(node -v)"
+echo
+echo "[2/4] npm install..."
 npm install
 
 echo
-echo "==> Iniciando playground local (Agent SDK dev)..."
-echo "    Telegram e OPCIONAL. Sem TELEGRAM_BOT_TOKEN o chat local ainda busca vagas."
-echo "    Se o navegador nao abrir, use o link 'playground' impresso abaixo."
+echo "[3/4] Login Cursor..."
+node scripts/ensure-login.mjs
+
 echo
-echo "    Dica: se o modelo pedir login, em outro terminal rode:"
-echo "      npx --yes \"@grok/agent-sdk@0.7.7\" login"
+echo "[4/4] Subindo playground..."
+echo
+echo "############################################################"
+echo "#"
+echo "#   ABRA ESTE LINK NO NAVEGADOR:"
+echo "#"
+echo "#   ${PLAY_URL}"
+echo "#"
+echo "############################################################"
+echo
+echo "Telegram e OPCIONAL."
 echo
 
-exec npx --yes "@grok/agent-sdk@0.7.7" dev . --web
+# Best-effort open after delay (in addition to --web)
+(sleep 10 && (command -v open >/dev/null && open "$PLAY_URL" || command -v xdg-open >/dev/null && xdg-open "$PLAY_URL" || true)) >/dev/null 2>&1 &
+
+exec npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port "$PORT"
