@@ -11,6 +11,24 @@ export default defineAgent({
   hosting: {
     // Telegram Bot API + webhook secret_token verification
     secretNames: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"],
-    egressDomains: ["api.telegram.org", "remotive.com"],
+    // Cursor hosting blocks undeclared HTTPS hosts. job-search.ts currently
+    // fetches remotive.com; include major boards for upcoming/live search.
+    egressDomains: [
+      "api.telegram.org",
+      "remotive.com",
+      "www.remotive.com",
+      "indeed.com",
+      "www.indeed.com",
+      "linkedin.com",
+      "www.linkedin.com",
+      "api.linkedin.com",
+      "ziprecruiter.com",
+      "www.ziprecruiter.com",
+      "api.ziprecruiter.com",
+      "glassdoor.com",
+      "www.glassdoor.com",
+      "dice.com",
+      "www.dice.com",
+    ],
   },
 });
