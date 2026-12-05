@@ -1,4 +1,4 @@
 build=2026-12-05T08:03Z
-sha=e4a434a5a6b4ad5f95cec2906256d75f614ec923
+sha=74f54179c336b5872ed73a26090b6f8f53efc733
 branch=cursor/portal-stages-9bad
 note=portal-page must live in bot/lib only; delete old folder before extract
