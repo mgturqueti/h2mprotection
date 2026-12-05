@@ -7,7 +7,7 @@ Portal + playground no **seu PC**. Telegram é opcional para só buscar vagas.
 | Tela | URL |
 | --- | --- |
 | Playground (chat) | http://127.0.0.1:3847/ai-career-agent/playground |
-| **Portal** (vagas + Telegram) | http://127.0.0.1:3847/ai-career-agent/v1/channels/portal/ |
+| **Portal** (etapas + Telegram) | http://127.0.0.1:3847/ai-career-agent/v1/channels/portal/ |
 
 ---
 
@@ -28,13 +28,17 @@ npx --yes "@grok/agent-sdk@0.7.7" dev . --web --port 3847
 
 ---
 
-## Portal local
+## Portal local (etapas em português)
 
-Com o `start.bat` rodando, abra o Portal para:
+Com o `start.bat` rodando, abra o Portal. O funil é separado por etapas:
 
-- Ver status (token/secret mascarados, chat id, contagens)
-- Listar **vagas pendentes** e buscar de novo
-- Gravar **TELEGRAM_BOT_TOKEN** / **TELEGRAM_WEBHOOK_SECRET** / chat id em **`.env` local** (nunca commitado)
+1. **Currículo** — Sales / IT (`save_profile`)
+2. **Perfil** — filtros + Telegram `.env`
+3. **Busca** — Remotive / RemoteOK / Arbeitnow (`search_jobs`) + links Indeed/LinkedIn/…
+4. **Vagas** — lista enumerada com links reais; **aprovar / recusar** cada uma (`decide_job`)
+5. **Match** — depois do aceite: otimização ATS e % de match (`optimize_resume`)
+6. **Aplicação automática** — enfileira candidatura (`apply_to_job`)
+7. **Painel de aplicação e acompanhamento** — status, empresa, título, data, próximos passos; filtro Sales/IT (`list_applications`)
 
 ---
 
