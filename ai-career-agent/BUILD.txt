@@ -1,0 +1,4 @@
+build=2026-12-05T08:11Z
+sha=54ecc72c3674c26025201fb5498110bced67fa36
+branch=cursor/portal-stages-9bad
+note=portal-page in bot/lib only; Node 22+ required

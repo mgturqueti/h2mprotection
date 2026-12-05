@@ -20,6 +20,7 @@ export const KEYS = {
   resume: (track: Track) => `resume:${track}`,
   job: (id: string) => `job:${id}`,
   pendingJobs: "jobs:pending",
+  approvedJobs: "jobs:approved",
   applicationsIndex: "applications:index",
   application: (id: string) => `application:${id}`,
   seeded: "defaults:seeded",
@@ -42,6 +43,7 @@ export async function ensureDefaults(kv: CareerKv): Promise<Profile> {
     await kv.put(KEYS.resume("sales"), DEFAULT_RESUMES.sales);
     await kv.put(KEYS.resume("it"), DEFAULT_RESUMES.it);
     await kv.put(KEYS.pendingJobs, []);
+    await kv.put(KEYS.approvedJobs, []);
     await kv.put(KEYS.applicationsIndex, []);
     await kv.put(KEYS.seeded, { at: profile.updatedAt });
     return profile;
@@ -164,7 +166,25 @@ export async function decideJob(
     (x) => x !== id,
   );
   await kv.put(KEYS.pendingJobs, pending);
+  let approved = asStringArray(await kv.get(KEYS.approvedJobs)).filter(
+    (x) => x !== id,
+  );
+  if (decision === "approved" && !approved.includes(id)) {
+    approved = [...approved, id];
+  }
+  await kv.put(KEYS.approvedJobs, approved);
   return { ok: true, job: next };
+}
+
+export async function listApprovedJobs(kv: CareerKv): Promise<JobRecord[]> {
+  await ensureDefaults(kv);
+  const ids = asStringArray(await kv.get(KEYS.approvedJobs));
+  const jobs: JobRecord[] = [];
+  for (const id of ids) {
+    const job = await getJob(kv, id);
+    if (job && job.decision === "approved") jobs.push(job);
+  }
+  return jobs;
 }
 
 export async function putApplication(
