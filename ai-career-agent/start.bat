@@ -3,6 +3,23 @@ REM AI Career Agent local start - ASCII CRLF only
 setlocal
 cd /d "%~dp0"
 
+REM Fail fast if an OLD extract left portal-page under channels.
+if exist bot\channels\portal-page.ts (
+  echo [ERRO] Arquivo antigo encontrado: bot\channels\portal-page.ts
+  echo        Apague a pasta ai-career-agent por completo e extraia o ZIP novo.
+  echo        Nao misture com instalacao anterior.
+  echo.
+  pause
+  exit /b 1
+)
+if exist bot\channels\portal-page.js (
+  echo [ERRO] Arquivo antigo encontrado: bot\channels\portal-page.js
+  echo        Apague a pasta ai-career-agent por completo e extraia o ZIP novo.
+  echo.
+  pause
+  exit /b 1
+)
+
 set AGENT_PORT=3847
 set PLAY_URL=http://127.0.0.1:3847/ai-career-agent/playground
 set PORTAL_URL=http://127.0.0.1:3847/ai-career-agent/v1/channels/portal/

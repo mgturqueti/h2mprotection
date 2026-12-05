@@ -1,0 +1,4 @@
+build=2026-12-05T08:02Z
+sha=e1a66b253a3dc144b48b2841d8049b3ec162b4b9
+branch=cursor/portal-stages-9bad
+note=portal-page must live in bot/lib only
