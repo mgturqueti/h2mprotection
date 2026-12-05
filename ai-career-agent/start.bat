@@ -7,6 +7,7 @@ cd /d "%~dp0"
 REM Hardcode port (do NOT use %PORT% on the npx line — empty env PORT
 REM produced `dev . --web --port` with no value and exit 2 on Windows).
 set "PLAY_URL=http://127.0.0.1:3847/ai-career-agent/playground"
+set "PORTAL_URL=http://127.0.0.1:3847/ai-career-agent/v1/channels/portal/"
 
 echo.
 echo ============================================================
@@ -82,13 +83,15 @@ echo [4/4] Subindo playground local...
 echo.
 echo ############################################################
 echo #
-echo #   ABRA ESTE LINK NO NAVEGADOR:
-echo #
+echo #   PLAYGROUND (chat):
 echo #   %PLAY_URL%
+echo #
+echo #   PORTAL (vagas + Telegram):
+echo #   %PORTAL_URL%
 echo #
 echo ############################################################
 echo.
-echo Telegram e OPCIONAL. Sem token voce ainda busca vagas no playground.
+echo Telegram: rode setup-telegram.bat depois, se quiser o bot no celular.
 echo Deixe esta janela ABERTA enquanto usar o agente.
 echo.
 

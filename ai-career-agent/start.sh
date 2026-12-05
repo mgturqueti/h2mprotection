@@ -7,6 +7,7 @@ cd "$ROOT"
 
 # Fixed port — always pass an explicit value (bare `--port` exits 2).
 PLAY_URL="http://127.0.0.1:3847/ai-career-agent/playground"
+PORTAL_URL="http://127.0.0.1:3847/ai-career-agent/v1/channels/portal/"
 
 echo
 echo "============================================================"
@@ -45,13 +46,15 @@ echo "[4/4] Subindo playground..."
 echo
 echo "############################################################"
 echo "#"
-echo "#   ABRA ESTE LINK NO NAVEGADOR:"
-echo "#"
+echo "#   PLAYGROUND (chat):"
 echo "#   ${PLAY_URL}"
+echo "#"
+echo "#   PORTAL (vagas + Telegram):"
+echo "#   ${PORTAL_URL}"
 echo "#"
 echo "############################################################"
 echo
-echo "Telegram e OPCIONAL."
+echo "Telegram: ./setup-telegram.sh depois, se quiser o bot no celular."
 echo
 
 # Best-effort open after delay (in addition to --web)
