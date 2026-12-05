@@ -18,7 +18,7 @@ import {
   saveProfile,
 } from "../lib/store.js";
 import { telegramConfigured } from "../lib/telegram.js";
-import { portalHtml } from "./portal-page.js";
+import { portalHtml } from "../lib/portal-page.js";
 
 function toolError(result: { isError: boolean; result: unknown }, name: string) {
   if (!result.isError) return null;

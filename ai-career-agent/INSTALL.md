@@ -105,6 +105,10 @@ ngrok http 3847
 | Problema | Solução |
 | --- | --- |
 | `--port` argument missing | Atualize o ZIP; comando deve ter `--port 3847` |
+| `Channel modules must default-export defineChannel` | Só `bot/channels/*.ts` são channels. HTML/helpers ficam em `bot/lib/` (ex.: `portal-page.ts`) |
+| Servidor sobe e cai na hora | Rode `npx --yes "@grok/agent-sdk@0.7.7" validate` — o `start.bat` agora valida antes de subir |
+| Janela “trava” ao clicar | Console QuickEdit — não clique na janela; `start.bat` tenta desligar QuickEdit |
+| Porta 3847 em uso | Feche a outra janela do `start.bat` |
 | Portal 401 / blocked | Só funciona em `127.0.0.1` (localDev) |
 | ngrok sem HTTPS no Telegram | Use a URL `https://` do ngrok |
 | Token no Git | Não — `.env` está no `.gitignore` |
