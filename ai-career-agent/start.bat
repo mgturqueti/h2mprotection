@@ -43,6 +43,17 @@ if errorlevel 1 (
 
 echo [1/4] Node:
 node -v
+set NODE_MAJOR=0
+for /f "delims=" %%V in ('node -p "process.versions.node.split('.')[0]" 2^>nul') do set NODE_MAJOR=%%V
+if not defined NODE_MAJOR set NODE_MAJOR=0
+if %NODE_MAJOR% LSS 22 (
+  echo [ERRO] Need Node.js 22+. You have:
+  node -v
+  echo        Install https://nodejs.org LTS 22, open a NEW Prompt, retry.
+  echo.
+  pause
+  exit /b 1
+)
 echo.
 
 echo [2/4] npm install...
