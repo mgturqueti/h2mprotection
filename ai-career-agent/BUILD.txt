@@ -1,4 +1,4 @@
-build=2026-12-05T08:03Z
-sha=c2d8be4ff9674641fce7ca419f9a1c95615145d2
+build=2026-12-05T08:11Z
+sha=54ecc72c3674c26025201fb5498110bced67fa36
 branch=cursor/portal-stages-9bad
-note=portal-page must live in bot/lib only; delete old folder before extract
+note=portal-page in bot/lib only; Node 22+ required
