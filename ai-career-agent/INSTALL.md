@@ -105,6 +105,7 @@ ngrok http 3847
 | Problema | Solução |
 | --- | --- |
 | `--port` argument missing | Atualize o ZIP; comando deve ter `--port 3847` |
+| `set ""PORTAL_URL` / parse errors no start.bat | ZIP antigo com UTF-8/aspas quebradas. Use o ZIP novo: `start.bat` ASCII+CRLF, sem DelayedExpansion |
 | `Channel modules must default-export defineChannel` | Só `bot/channels/*.ts` são channels. HTML/helpers ficam em `bot/lib/` (ex.: `portal-page.ts`) |
 | Servidor sobe e cai na hora | Rode `npx --yes "@grok/agent-sdk@0.7.7" validate` — o `start.bat` agora valida antes de subir |
 | Janela “trava” ao clicar | Console QuickEdit — não clique na janela; `start.bat` tenta desligar QuickEdit |
