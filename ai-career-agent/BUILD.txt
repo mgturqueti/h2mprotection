@@ -1,4 +1,4 @@
-build=2026-12-07T16:15Z
-sha=b72aba5218bbefb606f617277a488eecac6b0a5d
+build=2026-12-07T16:22Z
+sha=c46651236518a918956a32c7cd79a60ef2f7c8b2
 branch=cursor/portal-stages-9bad
-note=Bugbot fixes: indeed card window, salaryText, remote/location
+note=Geo FL-metro/remote + auto-apply; Bugbot: Indeed window, LinkedIn loc, remote-desktop, decimal salary
