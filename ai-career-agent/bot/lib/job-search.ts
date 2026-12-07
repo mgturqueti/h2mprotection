@@ -14,20 +14,81 @@ function slugId(parts: string[]): string {
 const UA =
   "ai-career-agent/1.0 (+https://github.com/mgturqueti/h2mprotection)";
 
-function matchesGeo(location: string, remote: boolean, profile: Profile): boolean {
-  if (remote && profile.filters.geo.includeRemote) return true;
-  const hay = location.toLowerCase();
-  const needles = [
+/** Central FL metro (~30mi of Davenport / Orlando). Not statewide FL / not US-wide. */
+const FL_METRO_CITIES = [
+  "davenport",
+  "orlando",
+  "kissimmee",
+  "winter haven",
+  "lakeland",
+  "celebration",
+  "clermont",
+  "haines city",
+  "poinciana",
+  "st cloud",
+  "saint cloud",
+  "winter garden",
+  "ocoee",
+  "apopka",
+  "sanford",
+  "altamonte",
+  "lake buena vista",
+  "four corners",
+  "winter park",
+  "maitland",
+  "oviedo",
+  "casselberry",
+  "longwood",
+  "windermere",
+  "champions gate",
+  "championsgate",
+  "reunion",
+  "loughman",
+] as const;
+
+const OTHER_STATE =
+  /\b(al|ak|az|ar|ca|co|ct|dc|de|ga|hi|ia|id|il|in|ks|ky|la|ma|md|me|mi|mn|mo|ms|mt|nc|nd|ne|nh|nj|nm|nv|ny|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|va|vt|wa|wi|wv|wy)\b/i;
+
+function metroCities(profile: Profile): string[] {
+  return [
     profile.filters.geo.city,
-    profile.filters.geo.state,
-    "orlando",
-    "florida",
-    "usa",
-    "united states",
-    "americas",
     ...profile.filters.geo.nearby,
+    ...FL_METRO_CITIES,
   ].map((s) => s.toLowerCase());
-  return needles.some((n) => hay.includes(n));
+}
+
+/**
+ * Geo gate: Remote (trusted flag) OR on-site inside Davenport/Orlando ~30mi metro.
+ * Rejects bare "United States" / "USA" / other-state cities that previously leaked in.
+ */
+export function matchesGeo(
+  location: string,
+  remote: boolean,
+  profile: Profile,
+): boolean {
+  if (remote && profile.filters.geo.includeRemote) return true;
+  const hay = location.toLowerCase().trim();
+  if (!hay) return false;
+  if (
+    /^(united states|usa|us only|u\.s\.?|us|americas|north america|worldwide|anywhere|remote)$/i.test(
+      hay,
+    )
+  ) {
+    return false;
+  }
+  // Other US state code without FL → out of area
+  if (OTHER_STATE.test(hay) && !/\bfl\b|florida/.test(hay)) {
+    return false;
+  }
+  const cities = metroCities(profile);
+  const hit = cities.some((city) => {
+    if (city.length < 3) return false;
+    return new RegExp(`\\b${city.replace(/\s+/g, "\\s+")}\\b`, "i").test(hay);
+  });
+  if (!hit) return false;
+  // City hit but clearly another state (e.g. "Orlando, CA") → reject
+  if (OTHER_STATE.test(hay) && !/\bfl\b|florida/.test(hay)) return false;
+  return true;
 }
 
 /** Parse base annual USD from free-text salary fields. */
@@ -295,11 +356,12 @@ function titleFromSlug(slug: string): string {
     .join(" ");
 }
 
-/** Whole-word remote workplace — not "remote desktop". */
+/** Whole-word remote workplace — not "remote desktop" / "remote-desktop". */
 function isRemoteWorkplace(...parts: string[]): boolean {
-  return parts.some((p) =>
-    /\bremote\b/i.test(p) && !/remote\s+desktop/i.test(p),
-  );
+  return parts.some((p) => {
+    const s = p.replace(/[_-]+/g, " ");
+    return /\bremote\b/i.test(s) && !/\bremote\s+desktop\b/i.test(s);
+  });
 }
 
 /** Parse LinkedIn /jobs/view/{title}-at-{company}-{id} guest URLs. */
@@ -331,9 +393,8 @@ function parseLinkedInViewUrl(
     externalId: id,
     title,
     company,
-    location: remote
-      ? "Remote"
-      : locFromCard || "United States",
+    // Never invent "United States" — that broke the geo gate. Prefer card loc or Remote.
+    location: remote ? "Remote" : locFromCard || "",
     remote,
     employmentType: "full_time",
     salaryText: "",
@@ -366,55 +427,64 @@ async function fetchLinkedInGuest(
   if (/authwall|challenge|captcha|security verification/i.test(res.text) && !/jobs\/view/i.test(res.text)) {
     return { jobs: [], error: "linkedin:blocked_or_authwall" };
   }
-  // Prefer card blocks that carry their own location; fall back to bare view hrefs.
+  // Take markup AFTER each view href until the next view href (do NOT stop at the
+  // first </div> — that closes the media block before job-search-card__location).
   const out: LiveRaw[] = [];
   const seen = new Set<string>();
-  const cards = [
-    ...res.text.matchAll(
-      /href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"([\s\S]{0,900}?)<\/(?:div|li|article)>/gi,
-    ),
-  ];
-  for (const card of cards) {
-    const href = card[1]!;
-    const chunk = card[2] || "";
+  const hrefRe =
+    /href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"/gi;
+  const hrefMatches = [...res.text.matchAll(hrefRe)];
+  for (let i = 0; i < hrefMatches.length; i++) {
+    const hm = hrefMatches[i]!;
+    const href = hm[1]!;
+    const start = (hm.index ?? 0) + hm[0].length;
+    const nextStart = hrefMatches[i + 1]?.index ?? start + 2200;
+    const chunk = res.text.slice(start, Math.min(nextStart, start + 2200));
     const cardLoc = decodeHtml(
       (
         chunk.match(
           /job-search-card__location[^>]*>([^<]+)</i,
         )?.[1] ||
         chunk.match(
-          /class="[^"]*location[^"]*"[^>]*>([^<]+)</i,
+          /class="[^"]*job-search-card__location[^"]*"[^>]*>([^<]+)</i,
+        )?.[1] ||
+        chunk.match(
+          /data-test(?:-id)?="job-search-card-location"[^>]*>([^<]+)</i,
         )?.[1] ||
         ""
       ).trim(),
     );
     const job = parseLinkedInViewUrl(href, cardLoc || undefined);
     if (!job || seen.has(job.externalId)) continue;
-    // Remote filter request: keep only remote workplaces, don't invent city.
-    if (opts?.remote && !job.remote && !isRemoteWorkplace(job.location)) {
-      job.remote = true;
-      if (!job.location || job.location === "United States") {
-        job.location = "Remote";
+    const countryOnly =
+      !job.location.trim() ||
+      /^(united states|usa|us only|u\.s\.?|us|americas|north america|worldwide|anywhere)$/i.test(
+        job.location.trim(),
+      );
+    // Remote LinkedIn search (f_WT=2): remote only when card/title says so,
+    // or when location is empty/US-wide (guest pages often omit city on remote roles).
+    if (opts?.remote) {
+      if (job.remote || isRemoteWorkplace(job.location, job.title) || countryOnly) {
+        job.remote = true;
+        if (countryOnly) job.location = "Remote";
+      } else {
+        continue;
       }
+    } else if (countryOnly) {
+      // Local search: never keep bare United States / empty — that leaked nationwide.
+      continue;
     }
     seen.add(job.externalId);
     out.push(job);
     if (out.length >= 30) break;
   }
-  if (out.length === 0) {
-    const hrefs = [
-      ...res.text.matchAll(
-        /href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"/g,
-      ),
-    ].map((m) => m[1]!);
-    for (const href of hrefs) {
-      const job = parseLinkedInViewUrl(href);
+  if (out.length === 0 && opts?.remote) {
+    // Bare href fallback only for remote searches — never invent local geo.
+    for (const hm of hrefMatches) {
+      const job = parseLinkedInViewUrl(hm[1]!);
       if (!job || seen.has(job.externalId)) continue;
-      if (opts?.remote) {
-        job.remote = true;
-        if (!isRemoteWorkplace(job.location)) job.location = "Remote";
-      }
-      // Do NOT overwrite with the search query city — keep card/slug location.
+      job.remote = true;
+      job.location = "Remote";
       seen.add(job.externalId);
       out.push(job);
       if (out.length >= 30) break;
@@ -476,7 +546,7 @@ async function fetchIndeedRss(
     // Do NOT put the blurb into salaryText — parseSalary would false-positive on $.
     const salaryHint =
       desc.match(
-        /\$\s?\d[\d,]*(?:\s?k)?(?:\s*[-–—to]+\s*\$?\s?\d[\d,]*(?:\s?k)?)?\s*(?:a\s+year|per\s+year|\/\s*yr|annually|an\s+hour|\/\s*hr|per\s+hour)/i,
+        /\$\s?\d[\d,]*(?:\.\d+)?(?:\s?k)?(?:\s*[-–—to]+\s*\$?\s?\d[\d,]*(?:\.\d+)?(?:\s?k)?)?\s*(?:a\s+year|per\s+year|\/\s*yr|annually|an\s+hour|\/\s*hr|per\s+hour|\/\s*h(?:ou)?r|hourly)/i,
       )?.[0] || "";
     out.push({
       source: "indeed",
@@ -522,15 +592,22 @@ async function fetchIndeedHtml(
   const seen = new Set<string>();
   // Mosaic / data-jk cards — parse FORWARD from this jk only (never look behind;
   // lookbehind pulls the previous card's title/company).
+  // Indeed repeats data-jk on the in-card title link (same id) before title text —
+  // only cut the window at a DIFFERENT data-jk (next job).
   for (const m of res.text.matchAll(/data-jk="([a-zA-Z0-9]+)"/g)) {
     const jk = m[1]!;
     if (seen.has(jk)) continue;
     seen.add(jk);
     const idx = m.index ?? 0;
-    const card = res.text.slice(idx, idx + 2500);
-    // Stop at the next job card boundary when present.
-    const nextJk = card.search(/\sdata-jk="/);
-    const window = nextJk > 0 ? card.slice(0, nextJk) : card;
+    const card = res.text.slice(idx, idx + 3500);
+    let end = Math.min(card.length, 3000);
+    for (const mm of card.matchAll(/\sdata-jk="([a-zA-Z0-9]+)"/g)) {
+      if (mm[1] !== jk && typeof mm.index === "number") {
+        end = mm.index;
+        break;
+      }
+    }
+    const window = card.slice(0, end);
     const title =
       window.match(
         /<h2[^>]*>[\s\S]*?<a[^>]*>[\s\S]*?<span[^>]*title="([^"]+)"/i,
@@ -668,7 +745,7 @@ function demoCatalog(track: Track): JobRecord[] {
 function toJob(
   raw: LiveRaw,
   track: Track,
-  profile: Profile,
+  _profile: Profile,
 ): Omit<JobRecord, "decision" | "foundAt" | "decidedAt"> | null {
   // Only parse dedicated salaryText — never generic description blurbs
   // (Indeed RSS dollars / hourly snippets caused false filter drops).
@@ -680,7 +757,8 @@ function toJob(
     track,
     title: raw.title,
     company: raw.company,
-    location: raw.location || (raw.remote ? "Remote" : profile.filters.geo.city),
+    // Never invent the profile city — empty on-site fails matchesGeo.
+    location: raw.location.trim() || (raw.remote ? "Remote" : ""),
     remote: raw.remote,
     employmentType: raw.employmentType || "full_time",
     baseSalaryUsd: salary,

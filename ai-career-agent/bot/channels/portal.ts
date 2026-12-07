@@ -244,6 +244,10 @@ export default defineChannel({
           application: payload.application,
           applyUrl: payload.applyUrl,
           guidance: payload.guidance,
+          autoAttempted: (payload as { autoAttempted?: boolean }).autoAttempted ?? true,
+          probeOk: (payload as { probeOk?: boolean }).probeOk ?? false,
+          optimizedResumePath: (payload as { optimizedResumePath?: string })
+            .optimizedResumePath,
         });
       },
     }),

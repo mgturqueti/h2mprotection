@@ -380,14 +380,14 @@ export function portalHtml(): string {
     <section class="stage" id="match">
       <p class="stage-kicker">Etapa 5 · após aceite</p>
       <h2>Match ATS</h2>
-      <p class="stage-lead">Otimiza o currículo da track da vaga e mostra % de match (<code>optimize_resume</code>).</p>
+      <p class="stage-lead">Otimiza o currículo (Sales/IT) e em seguida dispara auto-apply. Aprovar na etapa Vagas já roda Match + Apply.</p>
       <div id="approvedJobs" class="job-list"></div>
     </section>
 
     <section class="stage" id="aplicacao">
       <p class="stage-kicker">Etapa 6</p>
       <h2>Aplicação automática</h2>
-      <p class="stage-lead">Enfileira candidatura assistida (<code>apply_to_job</code>) só para vagas approved — com currículo otimizado quando houver.</p>
+      <p class="stage-lead">Após aprovar, o portal otimiza o ATS e chama <code>apply_to_job</code> sozinho (auto-tentativa). Sem “aplique manualmente” como caminho feliz.</p>
       <div id="applyQueue" class="job-list"></div>
     </section>
 
@@ -484,11 +484,10 @@ function jobCard(j, mode) {
   } else if (mode === "apply") {
     const ready = !!m;
     actions = '<div class="actions">' +
-      '<button type="button" class="btn btn-primary btn-sm" data-act="apply" data-id="' + esc(j.id) + '"' +
-      (ready ? "" : "") + '>Aplicação automática</button></div>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-act="apply" data-id="' + esc(j.id) + '">Aplicar agora (auto)</button></div>' +
       (ready
-        ? '<p class="hint">Usará currículo otimizado · match ' + m.matchAfter + '%</p>'
-        : '<p class="hint">Pode aplicar sem otimizar; recomendado passar pelo Match antes.</p>');
+        ? '<p class="hint">Auto-apply com ATS match ' + m.matchAfter + '% · <code>' + esc(m.path || "") + '</code></p>'
+        : '<p class="hint">Se ainda não otimizou, o auto-apply roda Match+Apply juntos.</p>');
   }
   return '<article class="job" data-id="' + esc(j.id) + '">' +
     '<div class="job-top"><h3 class="job-title">' + esc(j.title) + '</h3>' +
@@ -676,6 +675,41 @@ document.getElementById("appFilters").onclick = (ev) => {
   renderApps();
 };
 
+async function runAutoApply(id, skipOptimize) {
+  let m = state.matches[id];
+  if (!skipOptimize || !m?.path) {
+    toast("Otimizando currículo ATS…");
+    const opt = await api("optimize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jobId: id }),
+    });
+    m = opt.result || opt;
+    state.matches[id] = m;
+  }
+  toast("Auto-aplicando (apply_to_job)…");
+  const d = await api("apply", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jobId: id,
+      optimizedResumePath: m?.path,
+      notes: m ? ("ATS match " + m.matchAfter + "%; autoAttempted") : "autoAttempted",
+    }),
+  });
+  if (d.applyUrl) {
+    try { window.open(d.applyUrl, "_blank", "noopener"); } catch (_) {}
+  }
+  const st = d.application?.status || "applying";
+  toast(
+    d.autoAttempted !== false
+      ? ("Auto-apply " + st + (d.probeOk ? " · URL ok" : " · board pode pedir login"))
+      : ("Aplicação " + st),
+  );
+  await loadPipeline();
+  location.hash = "#painel";
+}
+
 document.body.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("[data-act]");
   if (!btn) return;
@@ -689,9 +723,13 @@ document.body.addEventListener("click", async (ev) => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jobId: id, decision: act === "approve" ? "approved" : "rejected" }),
       });
-      toast(act === "approve" ? "Vaga aprovada → Match" : "Vaga recusada");
-      await loadPipeline();
-      if (act === "approve") location.hash = "#match";
+      if (act === "reject") {
+        toast("Vaga recusada");
+        await loadPipeline();
+      } else {
+        toast("Aprovada — Match ATS + auto-apply…");
+        await runAutoApply(id);
+      }
     } else if (act === "optimize") {
       toast("Otimizando ATS…");
       const d = await api("optimize", {
@@ -701,24 +739,10 @@ document.body.addEventListener("click", async (ev) => {
       });
       if (d.result) state.matches[id] = d.result;
       else state.matches[id] = d;
-      toast("Match " + (state.matches[id].matchAfter ?? "?") + "%");
-      renderJobs();
-      location.hash = "#match";
+      toast("Match " + (state.matches[id].matchAfter ?? "?") + "% — iniciando auto-apply…");
+      await runAutoApply(id, true);
     } else if (act === "apply") {
-      toast("Enfileirando aplicação…");
-      const m = state.matches[id];
-      const d = await api("apply", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jobId: id,
-          optimizedResumePath: m?.path,
-          notes: m ? ("ATS match " + m.matchAfter + "%") : undefined,
-        }),
-      });
-      toast("Aplicação " + (d.application?.status || "queued"));
-      await loadPipeline();
-      location.hash = "#painel";
+      await runAutoApply(id);
     }
   } catch (e) {
     toast(e.message, true);
