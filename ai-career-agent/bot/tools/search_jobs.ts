@@ -6,10 +6,10 @@ import { getJob, getProfile, putJob } from "../lib/store.js";
 
 export default defineTool({
   description: prompt`
-    Busca vagas reais (Remotive, RemoteOK, Arbeitnow) full-time com filtros
-    Davenport/FL–Orlando + remoto, tracks Sales/IT. Persiste pendentes.
-    Só usa itens [DEMO] se nenhuma fonte ao vivo retornar match — nesse caso
-    note/demo=true. Também devolve boardLinks (Indeed/LinkedIn/…).
+    Busca vagas reais: LinkedIn guest, Indeed RSS/HTML (quando não bloqueado),
+    Remotive, RemoteOK, Arbeitnow. Filtros full-time, salário base, min US$50k,
+    Davenport/FL–Orlando ~30mi OU remoto; tracks Sales/IT. Persiste pendentes.
+    Sem login/CAPTCHA bypass. Se Indeed/LinkedIn bloquear, note + boardLinks.
     Depois: list_pending_jobs no portal/chat.
   `,
   effect: "idempotent",

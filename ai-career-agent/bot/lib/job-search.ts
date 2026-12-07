@@ -238,6 +238,304 @@ async function fetchArbeitnow(query: string): Promise<LiveRaw[]> {
   });
 }
 
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+async function fetchText(
+  url: string,
+  accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+): Promise<{ ok: boolean; status: number; text: string; error?: string }> {
+  try {
+    const response = await fetch(url, {
+      headers: {
+        accept,
+        "accept-language": "en-US,en;q=0.9",
+        "user-agent": BROWSER_UA,
+      },
+      redirect: "follow",
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        text,
+        error: `HTTP ${response.status}`,
+      };
+    }
+    return { ok: true, status: response.status, text };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      text: "",
+      error: err instanceof Error ? err.message : "fetch failed",
+    };
+  }
+}
+
+function decodeHtml(s: string): string {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function titleFromSlug(slug: string): string {
+  return slug
+    .split("-")
+    .filter(Boolean)
+    .map((w) => (w.length <= 3 ? w.toUpperCase() : w[0]!.toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
+/** Parse LinkedIn /jobs/view/{title}-at-{company}-{id} guest URLs. */
+function parseLinkedInViewUrl(url: string): LiveRaw | null {
+  const clean = decodeHtml(url).split("?")[0]!;
+  const m = clean.match(/\/jobs\/view\/([^/?#]+)/i);
+  if (!m) return null;
+  const slug = decodeURIComponent(m[1]!);
+  const idMatch = slug.match(/-(\d{6,})$/);
+  if (!idMatch) return null;
+  const id = idMatch[1]!;
+  const body = slug.slice(0, -(id.length + 1));
+  const at = body.lastIndexOf("-at-");
+  let titleSlug = body;
+  let companySlug = "LinkedIn";
+  if (at >= 0) {
+    titleSlug = body.slice(0, at);
+    companySlug = body.slice(at + 4) || "LinkedIn";
+  }
+  const title = titleFromSlug(titleSlug);
+  const company = titleFromSlug(companySlug);
+  const remote = /remote/i.test(slug) || /remote/i.test(url);
+  return {
+    source: "linkedin",
+    externalId: id,
+    title,
+    company,
+    location: remote ? "Remote" : "United States",
+    remote,
+    employmentType: "full_time",
+    salaryText: "",
+    description: `LinkedIn guest listing: ${title} at ${company}`,
+    url: clean.includes(id) ? clean : `https://www.linkedin.com/jobs/view/${id}`,
+  };
+}
+
+/**
+ * LinkedIn public/guest job search HTML (no login cookies).
+ * Legal guest pages only — no CAPTCHA bypass.
+ */
+async function fetchLinkedInGuest(
+  query: string,
+  location: string,
+  opts?: { remote?: boolean },
+): Promise<{ jobs: LiveRaw[]; error?: string }> {
+  const params = new URLSearchParams({
+    keywords: query,
+    location,
+    f_JT: "F", // full-time
+    sortBy: "DD",
+  });
+  if (opts?.remote) params.set("f_WT", "2");
+  const url = `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+  const res = await fetchText(url);
+  if (!res.ok) {
+    return { jobs: [], error: `linkedin:${res.error}` };
+  }
+  if (/authwall|challenge|captcha|security verification/i.test(res.text) && !/jobs\/view/i.test(res.text)) {
+    return { jobs: [], error: "linkedin:blocked_or_authwall" };
+  }
+  const hrefs = [
+    ...res.text.matchAll(/href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"/g),
+  ].map((m) => m[1]!);
+  const out: LiveRaw[] = [];
+  const seen = new Set<string>();
+  for (const href of hrefs) {
+    const job = parseLinkedInViewUrl(href);
+    if (!job || seen.has(job.externalId)) continue;
+    seen.add(job.externalId);
+    if (!opts?.remote && location) {
+      job.location = location;
+    }
+    out.push(job);
+    if (out.length >= 30) break;
+  }
+  return { jobs: out, error: out.length ? undefined : "linkedin:no_cards" };
+}
+
+/** Indeed public RSS (when not blocked). */
+async function fetchIndeedRss(
+  query: string,
+  location: string,
+  radiusMiles: number,
+): Promise<{ jobs: LiveRaw[]; error?: string }> {
+  const params = new URLSearchParams({
+    q: query,
+    l: location,
+    radius: String(radiusMiles),
+    jt: "fulltime",
+    sort: "date",
+  });
+  const url = `https://rss.indeed.com/rss?${params.toString()}`;
+  const res = await fetchText(url, "application/rss+xml, application/xml, text/xml, */*");
+  if (!res.ok) return { jobs: [], error: `indeed_rss:${res.error}` };
+  if (/Security Check|captcha|Cloudflare|Access Denied/i.test(res.text) && !/<item/i.test(res.text)) {
+    return { jobs: [], error: "indeed_rss:security_check" };
+  }
+  const items = [...res.text.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map((m) => m[1]!);
+  const out: LiveRaw[] = [];
+  for (const item of items) {
+    const title = decodeHtml(
+      (item.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/i)?.[1] ||
+        item.match(/<title>(.*?)<\/title>/i)?.[1] ||
+        "").trim(),
+    );
+    const link = decodeHtml(
+      (item.match(/<link><!\[CDATA\[(.*?)\]\]><\/link>/i)?.[1] ||
+        item.match(/<link>(.*?)<\/link>/i)?.[1] ||
+        "").trim(),
+    );
+    const desc = decodeHtml(
+      (item.match(/<description><!\[CDATA\[([\s\S]*?)\]\]><\/description>/i)?.[1] ||
+        item.match(/<description>([\s\S]*?)<\/description>/i)?.[1] ||
+        "").replace(/<[^>]+>/g, " ").trim(),
+    );
+    if (!title || !link || !/indeed\.com/i.test(link)) continue;
+    // Title often "Role - Company"
+    let role = title;
+    let company = "Indeed";
+    const dash = title.lastIndexOf(" - ");
+    if (dash > 0) {
+      role = title.slice(0, dash).trim();
+      company = title.slice(dash + 3).trim() || company;
+    }
+    const jk = link.match(/[?&]jk=([a-zA-Z0-9]+)/)?.[1] || link;
+    const remote = /remote/i.test(location) || /remote/i.test(role + desc);
+    out.push({
+      source: "indeed",
+      externalId: jk,
+      title: role,
+      company,
+      location: remote ? "Remote" : location,
+      remote,
+      employmentType: "full_time",
+      salaryText: desc.slice(0, 400),
+      description: desc.slice(0, 2000),
+      url: link.startsWith("http") ? link : `https://www.indeed.com/viewjob?jk=${jk}`,
+    });
+    if (out.length >= 30) break;
+  }
+  return { jobs: out, error: out.length ? undefined : "indeed_rss:empty" };
+}
+
+/**
+ * Best-effort Indeed HTML search card extraction (public pages only).
+ * Graceful empty on bot-block / 401 auth interstitial.
+ */
+async function fetchIndeedHtml(
+  query: string,
+  location: string,
+  radiusMiles: number,
+): Promise<{ jobs: LiveRaw[]; error?: string }> {
+  const params = new URLSearchParams({
+    q: query,
+    l: location,
+    radius: String(radiusMiles),
+    jt: "fulltime",
+    fromage: "14",
+    sort: "date",
+  });
+  const url = `https://www.indeed.com/jobs?${params.toString()}`;
+  const res = await fetchText(url);
+  if (!res.ok) return { jobs: [], error: `indeed_html:${res.error}` };
+  if (/Authenticating|Security Check|captcha|cf-challenge/i.test(res.text) && !/jk=/i.test(res.text)) {
+    return { jobs: [], error: "indeed_html:blocked" };
+  }
+  const out: LiveRaw[] = [];
+  const seen = new Set<string>();
+  // mosaic / data-jk cards
+  for (const m of res.text.matchAll(/data-jk="([a-zA-Z0-9]+)"/g)) {
+    const jk = m[1]!;
+    if (seen.has(jk)) continue;
+    seen.add(jk);
+    // nearby title heuristics
+    const idx = m.index ?? 0;
+    const window = res.text.slice(Math.max(0, idx - 500), idx + 1200);
+    const title =
+      window.match(/aria-label="([^"]{5,120})"/)?.[1] ||
+      window.match(/<h2[^>]*>[\s\S]*?<span[^>]*title="([^"]+)"/)?.[1] ||
+      window.match(/<span[^>]*title="([^"]{5,120})"/)?.[1] ||
+      `Indeed job ${jk}`;
+    const company =
+      window.match(/data-testid="company-name"[^>]*>([^<]+)</)?.[1]?.trim() ||
+      window.match(/companyName":"([^"]+)"/)?.[1] ||
+      "Indeed";
+    const remote = /remote/i.test(location) || /remote/i.test(title);
+    out.push({
+      source: "indeed",
+      externalId: jk,
+      title: decodeHtml(title),
+      company: decodeHtml(company),
+      location: remote ? "Remote" : location,
+      remote,
+      employmentType: "full_time",
+      salaryText: "",
+      description: `Indeed public listing ${jk}`,
+      url: `https://www.indeed.com/viewjob?jk=${jk}`,
+    });
+    if (out.length >= 25) break;
+  }
+  return { jobs: out, error: out.length ? undefined : "indeed_html:no_cards" };
+}
+
+async function fetchIndeed(
+  query: string,
+  profile: Profile,
+): Promise<{ jobs: LiveRaw[]; error?: string }> {
+  const loc = `${profile.filters.geo.city}, ${profile.filters.geo.state}`;
+  const radius = profile.filters.geo.radiusMiles;
+  const rssLocal = await fetchIndeedRss(query, loc, radius);
+  if (rssLocal.jobs.length) return rssLocal;
+  const htmlLocal = await fetchIndeedHtml(query, loc, radius);
+  if (htmlLocal.jobs.length) return htmlLocal;
+  const rssRemote = await fetchIndeedRss(query, "Remote", radius);
+  if (rssRemote.jobs.length) return rssRemote;
+  const htmlRemote = await fetchIndeedHtml(query, "Remote", radius);
+  if (htmlRemote.jobs.length) return htmlRemote;
+  const err =
+    [rssLocal.error, htmlLocal.error, rssRemote.error, htmlRemote.error]
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("; ") || "indeed:unavailable";
+  return { jobs: [], error: err };
+}
+
+async function fetchLinkedIn(
+  query: string,
+  profile: Profile,
+): Promise<{ jobs: LiveRaw[]; error?: string }> {
+  const loc = `${profile.filters.geo.city}, ${profile.filters.geo.state}`;
+  const local = await fetchLinkedInGuest(query, loc);
+  const remote = profile.filters.geo.includeRemote
+    ? await fetchLinkedInGuest(query, "United States", { remote: true })
+    : { jobs: [] as LiveRaw[] };
+  const merged = [...local.jobs, ...remote.jobs];
+  const dedup = new Map<string, LiveRaw>();
+  for (const j of merged) dedup.set(j.externalId, j);
+  const jobs = [...dedup.values()];
+  if (jobs.length) return { jobs };
+  return {
+    jobs: [],
+    error: local.error || remote.error || "linkedin:unavailable",
+  };
+}
+
 function demoCatalog(track: Track): JobRecord[] {
   const now = new Date().toISOString();
   const tag = "[DEMO]";
@@ -306,9 +604,12 @@ function boardSearchLinks(query: string, profile: Profile): string[] {
   const loc = encodeURIComponent(
     `${profile.filters.geo.city}, ${profile.filters.geo.state}`,
   );
+  const radius = profile.filters.geo.radiusMiles;
   return [
-    `https://www.indeed.com/jobs?q=${q}&l=${loc}`,
-    `https://www.linkedin.com/jobs/search/?keywords=${q}&location=${loc}`,
+    `https://www.indeed.com/jobs?q=${q}&l=${loc}&radius=${radius}&jt=fulltime`,
+    `https://www.indeed.com/jobs?q=${q}&l=Remote&jt=fulltime`,
+    `https://www.linkedin.com/jobs/search/?keywords=${q}&location=${loc}&f_JT=F`,
+    `https://www.linkedin.com/jobs/search/?keywords=${q}&location=United%20States&f_JT=F&f_WT=2`,
     `https://www.ziprecruiter.com/jobs-search?search=${q}&location=${loc}`,
     `https://www.glassdoor.com/Job/jobs.htm?sc.keyword=${q}`,
     `https://www.dice.com/jobs?q=${q}&location=${loc}`,
@@ -341,22 +642,40 @@ export async function searchJobs(args: {
         ? "sales account manager"
         : "help desk desktop support");
 
-    const [remotive, remoteok, arbeitnow] = await Promise.all([
-      fetchRemotive(query).catch((e) => {
-        errors.push(`remotive:${e}`);
-        return [] as LiveRaw[];
-      }),
-      fetchRemoteOk(query).catch((e) => {
-        errors.push(`remoteok:${e}`);
-        return [] as LiveRaw[];
-      }),
-      fetchArbeitnow(query).catch((e) => {
-        errors.push(`arbeitnow:${e}`);
-        return [] as LiveRaw[];
-      }),
-    ]);
+    const [remotive, remoteok, arbeitnow, indeedPack, linkedinPack] =
+      await Promise.all([
+        fetchRemotive(query).catch((e) => {
+          errors.push(`remotive:${e}`);
+          return [] as LiveRaw[];
+        }),
+        fetchRemoteOk(query).catch((e) => {
+          errors.push(`remoteok:${e}`);
+          return [] as LiveRaw[];
+        }),
+        fetchArbeitnow(query).catch((e) => {
+          errors.push(`arbeitnow:${e}`);
+          return [] as LiveRaw[];
+        }),
+        fetchIndeed(query, args.profile).catch((e) => {
+          errors.push(`indeed:${e}`);
+          return { jobs: [] as LiveRaw[], error: String(e) };
+        }),
+        fetchLinkedIn(query, args.profile).catch((e) => {
+          errors.push(`linkedin:${e}`);
+          return { jobs: [] as LiveRaw[], error: String(e) };
+        }),
+      ]);
 
-    const pool = [...remotive, ...remoteok, ...arbeitnow];
+    if (indeedPack.error) errors.push(indeedPack.error);
+    if (linkedinPack.error) errors.push(linkedinPack.error);
+
+    const pool = [
+      ...remotive,
+      ...remoteok,
+      ...arbeitnow,
+      ...indeedPack.jobs,
+      ...linkedinPack.jobs,
+    ];
     if (pool.length === 0) {
       errors.push(`${track}:nenhuma fonte retornou dados`);
     }
@@ -399,21 +718,41 @@ export async function searchJobs(args: {
   const jobs = [...dedup.values()];
   const liveCount = jobs.filter((j) => j.source !== "demo").length;
   const demo = liveCount === 0;
-  const boardLinks = boardSearchLinks(
-    args.query?.trim() || "sales OR IT support",
-    args.profile,
-  );
+  const boardQuery =
+    args.query?.trim() ||
+    (tracks.length === 1
+      ? tracks[0] === "sales"
+        ? "sales account manager"
+        : "help desk OR desktop support"
+      : "sales OR IT support");
+  const boardLinks = boardSearchLinks(boardQuery, args.profile);
 
+  const hasIndeed = jobs.some((j) => j.source === "indeed");
+  const hasLinkedIn = jobs.some((j) => j.source === "linkedin");
   let note: string | undefined;
   if (demo) {
     note =
-      "Nenhuma vaga ao vivo passou nos filtros agora. Mostrando itens [DEMO] apenas para o fluxo. Links Indeed/LinkedIn/ZipRecruiter/Glassdoor/Dice estão em boardLinks. " +
-      (errors.length ? `Detalhe: ${errors.slice(0, 3).join("; ")}` : "");
+      "Nenhuma vaga ao vivo passou nos filtros agora. Mostrando itens [DEMO] apenas para o fluxo. Use boardLinks (Indeed/LinkedIn). " +
+      (errors.length ? `Detalhe: ${errors.slice(0, 4).join("; ")}` : "");
   } else if (jobs.some((j) => j.source === "demo")) {
     note =
       "Mistura: vagas ao vivo + [DEMO] onde um track não teve match. Prefira IDs sem [DEMO].";
   } else {
-    note = `Fontes ao vivo: ${[...sourcesUsed].join(", ") || "ok"}. Indeed/LinkedIn/etc. não têm API pública gratuita — use boardLinks para abrir buscas reais nesses sites.`;
+    const parts = [`Fontes ao vivo: ${[...sourcesUsed].sort().join(", ")}.`];
+    if (!hasIndeed) {
+      parts.push(
+        "Indeed: sem cartões individuais agora (RSS/HTML bloqueados ou vazios neste ambiente) — abra as buscas Indeed em boardLinks.",
+      );
+    }
+    if (!hasLinkedIn) {
+      parts.push(
+        "LinkedIn: guest search sem cartões (authwall/rate-limit) — use boardLinks LinkedIn.",
+      );
+    }
+    if (errors.length) {
+      parts.push(`Avisos: ${errors.slice(0, 4).join("; ")}`);
+    }
+    note = parts.join(" ");
   }
 
   return {
