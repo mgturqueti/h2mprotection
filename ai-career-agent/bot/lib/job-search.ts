@@ -39,7 +39,9 @@ export function parseSalary(text: string): number | null {
     if (/k/i.test(monthly[0]) && n < 1000) n *= 1000;
     if (Number.isFinite(n)) return Math.round(n * 12);
   }
-  const hourly = t.match(/\$\s?(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(?:\$\s?)?(\d+(?:\.\d+)?)?\s*\/\s*hour/i);
+  const hourly = t.match(
+    /\$\s?(\d+(?:\.\d+)?)\s*(?:-|to)?\s*(?:\$\s?)?(\d+(?:\.\d+)?)?\s*(?:\/\s*h(?:ou)?r|an\s+hour|per\s+hour|hourly)\b/i,
+  );
   if (hourly) {
     const n = Number(hourly[1]);
     if (Number.isFinite(n)) return Math.round(n * 2080);
@@ -293,8 +295,18 @@ function titleFromSlug(slug: string): string {
     .join(" ");
 }
 
+/** Whole-word remote workplace — not "remote desktop". */
+function isRemoteWorkplace(...parts: string[]): boolean {
+  return parts.some((p) =>
+    /\bremote\b/i.test(p) && !/remote\s+desktop/i.test(p),
+  );
+}
+
 /** Parse LinkedIn /jobs/view/{title}-at-{company}-{id} guest URLs. */
-function parseLinkedInViewUrl(url: string): LiveRaw | null {
+function parseLinkedInViewUrl(
+  url: string,
+  cardLocation?: string,
+): LiveRaw | null {
   const clean = decodeHtml(url).split("?")[0]!;
   const m = clean.match(/\/jobs\/view\/([^/?#]+)/i);
   if (!m) return null;
@@ -312,13 +324,16 @@ function parseLinkedInViewUrl(url: string): LiveRaw | null {
   }
   const title = titleFromSlug(titleSlug);
   const company = titleFromSlug(companySlug);
-  const remote = /remote/i.test(slug) || /remote/i.test(url);
+  const locFromCard = cardLocation?.trim() || "";
+  const remote = isRemoteWorkplace(locFromCard, titleSlug, companySlug);
   return {
     source: "linkedin",
     externalId: id,
     title,
     company,
-    location: remote ? "Remote" : "United States",
+    location: remote
+      ? "Remote"
+      : locFromCard || "United States",
     remote,
     employmentType: "full_time",
     salaryText: "",
@@ -351,20 +366,59 @@ async function fetchLinkedInGuest(
   if (/authwall|challenge|captcha|security verification/i.test(res.text) && !/jobs\/view/i.test(res.text)) {
     return { jobs: [], error: "linkedin:blocked_or_authwall" };
   }
-  const hrefs = [
-    ...res.text.matchAll(/href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"/g),
-  ].map((m) => m[1]!);
+  // Prefer card blocks that carry their own location; fall back to bare view hrefs.
   const out: LiveRaw[] = [];
   const seen = new Set<string>();
-  for (const href of hrefs) {
-    const job = parseLinkedInViewUrl(href);
+  const cards = [
+    ...res.text.matchAll(
+      /href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"([\s\S]{0,900}?)<\/(?:div|li|article)>/gi,
+    ),
+  ];
+  for (const card of cards) {
+    const href = card[1]!;
+    const chunk = card[2] || "";
+    const cardLoc = decodeHtml(
+      (
+        chunk.match(
+          /job-search-card__location[^>]*>([^<]+)</i,
+        )?.[1] ||
+        chunk.match(
+          /class="[^"]*location[^"]*"[^>]*>([^<]+)</i,
+        )?.[1] ||
+        ""
+      ).trim(),
+    );
+    const job = parseLinkedInViewUrl(href, cardLoc || undefined);
     if (!job || seen.has(job.externalId)) continue;
-    seen.add(job.externalId);
-    if (!opts?.remote && location) {
-      job.location = location;
+    // Remote filter request: keep only remote workplaces, don't invent city.
+    if (opts?.remote && !job.remote && !isRemoteWorkplace(job.location)) {
+      job.remote = true;
+      if (!job.location || job.location === "United States") {
+        job.location = "Remote";
+      }
     }
+    seen.add(job.externalId);
     out.push(job);
     if (out.length >= 30) break;
+  }
+  if (out.length === 0) {
+    const hrefs = [
+      ...res.text.matchAll(
+        /href="(https:\/\/www\.linkedin\.com\/jobs\/view\/[^"]+)"/g,
+      ),
+    ].map((m) => m[1]!);
+    for (const href of hrefs) {
+      const job = parseLinkedInViewUrl(href);
+      if (!job || seen.has(job.externalId)) continue;
+      if (opts?.remote) {
+        job.remote = true;
+        if (!isRemoteWorkplace(job.location)) job.location = "Remote";
+      }
+      // Do NOT overwrite with the search query city — keep card/slug location.
+      seen.add(job.externalId);
+      out.push(job);
+      if (out.length >= 30) break;
+    }
   }
   return { jobs: out, error: out.length ? undefined : "linkedin:no_cards" };
 }
@@ -416,7 +470,14 @@ async function fetchIndeedRss(
       company = title.slice(dash + 3).trim() || company;
     }
     const jk = link.match(/[?&]jk=([a-zA-Z0-9]+)/)?.[1] || link;
-    const remote = /remote/i.test(location) || /remote/i.test(role + desc);
+    // Workplace from the search location param / title — not query-string false positives.
+    const remote =
+      /^remote$/i.test(location.trim()) || isRemoteWorkplace(role);
+    // Do NOT put the blurb into salaryText — parseSalary would false-positive on $.
+    const salaryHint =
+      desc.match(
+        /\$\s?\d[\d,]*(?:\s?k)?(?:\s*[-–—to]+\s*\$?\s?\d[\d,]*(?:\s?k)?)?\s*(?:a\s+year|per\s+year|\/\s*yr|annually|an\s+hour|\/\s*hr|per\s+hour)/i,
+      )?.[0] || "";
     out.push({
       source: "indeed",
       externalId: jk,
@@ -425,7 +486,7 @@ async function fetchIndeedRss(
       location: remote ? "Remote" : location,
       remote,
       employmentType: "full_time",
-      salaryText: desc.slice(0, 400),
+      salaryText: salaryHint,
       description: desc.slice(0, 2000),
       url: link.startsWith("http") ? link : `https://www.indeed.com/viewjob?jk=${jk}`,
     });
@@ -459,30 +520,57 @@ async function fetchIndeedHtml(
   }
   const out: LiveRaw[] = [];
   const seen = new Set<string>();
-  // mosaic / data-jk cards
+  // Mosaic / data-jk cards — parse FORWARD from this jk only (never look behind;
+  // lookbehind pulls the previous card's title/company).
   for (const m of res.text.matchAll(/data-jk="([a-zA-Z0-9]+)"/g)) {
     const jk = m[1]!;
     if (seen.has(jk)) continue;
     seen.add(jk);
-    // nearby title heuristics
     const idx = m.index ?? 0;
-    const window = res.text.slice(Math.max(0, idx - 500), idx + 1200);
+    const card = res.text.slice(idx, idx + 2500);
+    // Stop at the next job card boundary when present.
+    const nextJk = card.search(/\sdata-jk="/);
+    const window = nextJk > 0 ? card.slice(0, nextJk) : card;
     const title =
-      window.match(/aria-label="([^"]{5,120})"/)?.[1] ||
-      window.match(/<h2[^>]*>[\s\S]*?<span[^>]*title="([^"]+)"/)?.[1] ||
-      window.match(/<span[^>]*title="([^"]{5,120})"/)?.[1] ||
+      window.match(
+        /<h2[^>]*>[\s\S]*?<a[^>]*>[\s\S]*?<span[^>]*title="([^"]+)"/i,
+      )?.[1] ||
+      window.match(
+        /<h2[^>]*>[\s\S]*?<span[^>]*title="([^"]+)"/i,
+      )?.[1] ||
+      window.match(
+        /data-testid="jobTitle"[^>]*>[\s\S]*?<span[^>]*>([^<]{5,120})</i,
+      )?.[1] ||
+      window.match(/aria-label="([^"]{5,120} job)"/i)?.[1]?.replace(/\s+job$/i, "") ||
       `Indeed job ${jk}`;
     const company =
-      window.match(/data-testid="company-name"[^>]*>([^<]+)</)?.[1]?.trim() ||
-      window.match(/companyName":"([^"]+)"/)?.[1] ||
+      window.match(
+        /data-testid="company-name"[^>]*>([^<]+)</i,
+      )?.[1]?.trim() ||
+      window.match(
+        /\[itemprop=name\][^>]*>[\s\S]*?>([^<]+)</i,
+      )?.[1]?.trim() ||
+      window.match(/"companyName":"([^"]+)"/)?.[1] ||
       "Indeed";
-    const remote = /remote/i.test(location) || /remote/i.test(title);
+    const cardLoc =
+      window.match(
+        /data-testid="text-location"[^>]*>([^<]+)</i,
+      )?.[1]?.trim() ||
+      window.match(
+        /companyLocation[^>]*>([^<]+)</i,
+      )?.[1]?.trim() ||
+      "";
+    const remote =
+      /^remote$/i.test(location.trim()) ||
+      isRemoteWorkplace(cardLoc, title);
     out.push({
       source: "indeed",
       externalId: jk,
       title: decodeHtml(title),
       company: decodeHtml(company),
-      location: remote ? "Remote" : location,
+      location: remote
+        ? "Remote"
+        : decodeHtml(cardLoc) || location,
       remote,
       employmentType: "full_time",
       salaryText: "",
@@ -582,8 +670,11 @@ function toJob(
   track: Track,
   profile: Profile,
 ): Omit<JobRecord, "decision" | "foundAt" | "decidedAt"> | null {
-  const salary =
-    parseSalary(raw.salaryText) ?? parseSalary(raw.description);
+  // Only parse dedicated salaryText — never generic description blurbs
+  // (Indeed RSS dollars / hourly snippets caused false filter drops).
+  const salary = raw.salaryText.trim()
+    ? parseSalary(raw.salaryText)
+    : null;
   return {
     id: slugId([raw.source, raw.externalId, raw.title, raw.company]),
     track,
