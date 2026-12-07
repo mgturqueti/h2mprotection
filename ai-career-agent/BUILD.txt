@@ -1,4 +1,4 @@
-build=2026-12-07T16:22Z
-sha=c46651236518a918956a32c7cd79a60ef2f7c8b2
+build=2026-12-07T16:31Z
+sha=eeacdcdaafcf285ef4138a5f13973140f9944e05
 branch=cursor/portal-stages-9bad
-note=Geo FL-metro/remote + auto-apply; Bugbot: Indeed window, LinkedIn loc, remote-desktop, decimal salary
+note=matchesGeo: strict state codes + full names + St. Cloud normalize; geo-smoke
