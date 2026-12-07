@@ -1,4 +1,4 @@
-build=2026-12-05T08:11Z
-sha=54ecc72c3674c26025201fb5498110bced67fa36
+build=2026-12-07T15:50Z
+sha=c8fa07b59251bd7b864cb7fb0a713e98988ff283
 branch=cursor/portal-stages-9bad
-note=portal-page in bot/lib only; Node 22+ required
+note=LinkedIn guest + Indeed RSS/HTML; portal-page in bot/lib only
