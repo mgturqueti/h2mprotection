@@ -1,0 +1,4 @@
+build=2026-12-07T16:31Z
+sha=eeacdcdaafcf285ef4138a5f13973140f9944e05
+branch=cursor/portal-stages-9bad
+note=matchesGeo: strict state codes + full names + St. Cloud normalize; geo-smoke

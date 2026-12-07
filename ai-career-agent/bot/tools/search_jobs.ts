@@ -6,11 +6,11 @@ import { getJob, getProfile, putJob } from "../lib/store.js";
 
 export default defineTool({
   description: prompt`
-    Busca vagas full-time com salário base >= filtro (padrão US$ 50k) em
-    Davenport/FL–Orlando (~30 mi) + remoto, nos tracks Sales e/ou IT.
-    Persiste candidatas pendentes em host.kv para aprovação.
-    Funciona no playground sem Telegram; se a API live falhar, devolve
-    catálogo fallback + note. Depois chame list_pending_jobs.
+    Busca vagas reais: LinkedIn guest, Indeed RSS/HTML (quando não bloqueado),
+    Remotive, RemoteOK, Arbeitnow. Filtros full-time, salário base, min US$50k,
+    Davenport/FL–Orlando ~30mi OU remoto; tracks Sales/IT. Persiste pendentes.
+    Sem login/CAPTCHA bypass. Se Indeed/LinkedIn bloquear, note + boardLinks.
+    Depois: list_pending_jobs no portal/chat.
   `,
   effect: "idempotent",
   inputSchema: z.object({
@@ -19,7 +19,11 @@ export default defineTool({
   }),
   async execute({ track, query }, ctx) {
     const profile = await getProfile(ctx.host.kv);
-    const { jobs, source, note } = await searchJobs({ profile, track, query });
+    const { jobs, source, note, boardLinks, liveCount, demo } = await searchJobs({
+      profile,
+      track,
+      query,
+    });
     const saved = [];
     for (const job of jobs) {
       const existing = await getJob(ctx.host.kv, job.id);
@@ -29,6 +33,11 @@ export default defineTool({
           decision: existing.decision,
           title: existing.title,
           company: existing.company,
+          track: existing.track,
+          url: existing.url,
+          source: existing.source,
+          baseSalaryUsd: existing.baseSalaryUsd,
+          demo: existing.source === "demo",
           reused: true,
         });
         continue;
@@ -44,13 +53,18 @@ export default defineTool({
         remote: job.remote,
         baseSalaryUsd: job.baseSalaryUsd,
         url: job.url,
+        source: job.source,
+        demo: job.source === "demo",
         reused: false,
       });
     }
     return {
       count: saved.length,
+      liveCount,
+      demo,
       source,
       note: note ?? null,
+      boardLinks: boardLinks ?? [],
       jobs: saved,
     };
   },

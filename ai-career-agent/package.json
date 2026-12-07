@@ -4,7 +4,8 @@
   "type": "module",
   "description": "agent project: ai-career-agent",
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsx scripts/geo-smoke.ts",
+    "geo-smoke": "tsx scripts/geo-smoke.ts",
     "dev": "agent-sdk dev"
   },
   "dependencies": {
