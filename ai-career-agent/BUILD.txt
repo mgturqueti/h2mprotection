@@ -1,4 +1,4 @@
-build=2026-12-07T15:50Z
-sha=5ac7df0bbdd1f4711b0598dbb3ad289d76fe4e0e
+build=2026-12-07T16:15Z
+sha=b72aba5218bbefb606f617277a488eecac6b0a5d
 branch=cursor/portal-stages-9bad
-note=LinkedIn guest + Indeed RSS/HTML; portal-page in bot/lib only
+note=Bugbot fixes: indeed card window, salaryText, remote/location
