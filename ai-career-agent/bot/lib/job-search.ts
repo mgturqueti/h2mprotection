@@ -46,15 +46,51 @@ const FL_METRO_CITIES = [
   "loughman",
 ] as const;
 
-const OTHER_STATE =
-  /\b(al|ak|az|ar|ca|co|ct|dc|de|ga|hi|ia|id|il|in|ks|ky|la|ma|md|me|mi|mn|mo|ms|mt|nc|nd|ne|nh|nj|nm|nv|ny|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|va|vt|wa|wi|wv|wy)\b/i;
+/** 2-letter codes excluding FL — matched only as geo tokens (after comma / trailing). */
+const OTHER_STATE_CODES =
+  "al|ak|az|ar|ca|co|ct|dc|de|ga|hi|ia|id|il|in|ks|ky|la|ma|md|me|mi|mn|mo|ms|mt|nc|nd|ne|nh|nj|nm|nv|ny|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|va|vt|wa|wi|wv|wy";
+
+/** Full US state/territory names excluding Florida. */
+const OTHER_STATE_NAMES =
+  /\b(?:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new\s+hampshire|new\s+jersey|new\s+mexico|new\s+york|north\s+carolina|north\s+dakota|ohio|oklahoma|oregon|pennsylvania|rhode\s+island|south\s+carolina|south\s+dakota|tennessee|texas|utah|vermont|virginia|washington|west\s+virginia|wisconsin|wyoming|district\s+of\s+columbia|puerto\s+rico)\b/i;
+
+/** Normalize punctuation so "St. Cloud" → "st cloud". */
+export function normalizeLocation(location: string): string {
+  return location
+    .toLowerCase()
+    .replace(/[./_]+/g, " ")
+    .replace(/,/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isFlorida(hay: string): boolean {
+  return /\bflorida\b/.test(hay) || /(?:^|,\s*|\s)fl(?:\s+\d{5}(?:-\d{4})?)?\s*$/.test(hay) || /,\s*fl\b/.test(hay);
+}
+
+/**
+ * True when hay has a non-FL state code used as a place token.
+ * Avoids English words: "in", "or", "ok" mid-phrase (e.g. "jobs in Kissimmee").
+ */
+function hasOtherStateCode(hay: string): boolean {
+  // ", XX" anywhere, or trailing " XX" / " XX 12345"
+  const re = new RegExp(
+    `(?:,\\s*(?:${OTHER_STATE_CODES})\\b|(?:^|\\s)(?:${OTHER_STATE_CODES})(?:\\s+\\d{5}(?:-\\d{4})?)?\\s*$)`,
+    "i",
+  );
+  return re.test(hay);
+}
+
+function hasOtherStateName(hay: string): boolean {
+  return OTHER_STATE_NAMES.test(hay);
+}
 
 function metroCities(profile: Profile): string[] {
   return [
     profile.filters.geo.city,
     ...profile.filters.geo.nearby,
     ...FL_METRO_CITIES,
-  ].map((s) => s.toLowerCase());
+  ].map((s) => normalizeLocation(s));
 }
 
 /**
@@ -67,28 +103,26 @@ export function matchesGeo(
   profile: Profile,
 ): boolean {
   if (remote && profile.filters.geo.includeRemote) return true;
-  const hay = location.toLowerCase().trim();
+  const hay = normalizeLocation(location);
   if (!hay) return false;
   if (
-    /^(united states|usa|us only|u\.s\.?|us|americas|north america|worldwide|anywhere|remote)$/i.test(
+    /^(united states|usa|us only|u s|us|americas|north america|worldwide|anywhere|remote)$/i.test(
       hay,
     )
   ) {
     return false;
   }
-  // Other US state code without FL → out of area
-  if (OTHER_STATE.test(hay) && !/\bfl\b|florida/.test(hay)) {
-    return false;
-  }
+  const fl = isFlorida(hay);
+  const otherState = !fl && (hasOtherStateName(hay) || hasOtherStateCode(hay));
+  // Explicit out-of-area state → reject before city match (blocks Davenport IA / Sanford NC).
+  if (otherState) return false;
+
   const cities = metroCities(profile);
   const hit = cities.some((city) => {
     if (city.length < 3) return false;
     return new RegExp(`\\b${city.replace(/\s+/g, "\\s+")}\\b`, "i").test(hay);
   });
-  if (!hit) return false;
-  // City hit but clearly another state (e.g. "Orlando, CA") → reject
-  if (OTHER_STATE.test(hay) && !/\bfl\b|florida/.test(hay)) return false;
-  return true;
+  return hit;
 }
 
 /** Parse base annual USD from free-text salary fields. */
